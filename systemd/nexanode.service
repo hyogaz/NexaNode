@@ -1,0 +1,23 @@
+[Unit]
+Description=NexaNode — máquina parceira do NexaHost (até 5 servidores)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nexanode
+Group=nexanode
+EnvironmentFile=/etc/nexanode/nexanode.env
+ExecStart=/opt/nexanode/nexanode
+WorkingDirectory=/var/lib/nexanode
+Restart=on-failure
+RestartSec=5
+# O NexaNode instala e roda servidores de jogo (Java etc.) dentro de
+# /var/lib/nexanode; limites por servidor via systemd-run/cgroups quando
+# disponíveis, senão cooperativo (o painel mostra o modo real).
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/nexanode
+
+[Install]
+WantedBy=multi-user.target

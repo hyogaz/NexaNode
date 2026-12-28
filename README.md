@@ -1,0 +1,91 @@
+# NexaNode — máquina parceira do NexaHost
+
+O **NexaNode** transforma um PC ou VPS Linux qualquer (amd64/arm64) numa
+**máquina parceira** do [NexaHost](https://nexahost-production.up.railway.app):
+o painel controla, esta máquina roda os servidores de jogo de verdade
+(Minecraft, Terraria e os outros templates do NexaHost).
+
+- Binário único em Go, sem dependências.
+- Conexão **de saída** para o painel: funciona atrás de NAT, sem abrir
+  porta de entrada para o painel.
+- **Limite de 5 servidores por máquina**, imposto no painel e no próprio
+  NexaNode: o 6º é recusado com erro claro em pt-BR. Precisa de mais?
+  Conecte outra máquina parceira.
+- Console, arquivos, backups, métricas e fila de RAM pelo painel.
+- Nenhum comando arbitrário do painel é executado: só operações conhecidas
+  dos templates declarativos, com jail de arquivos por servidor.
+
+## Conectar uma máquina (passo a passo)
+
+1. No painel NexaHost, entre como administrador e abra **Máquinas →
+   Conectar máquina parceira**. Dê um nome à máquina (ex.: "PC do mimas")
+   e gere o token. O token aparece **uma vez** — trate como senha e
+   **nunca cole em chat**.
+2. Na máquina Linux que vai hospedar, rode o comando que o painel gerou
+   (é este formato; o token vem preenchido pelo painel):
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/hyogaz/NexaNode/main/install.sh \
+     | sudo NEXAHOST_PANEL=https://nexahost-production.up.railway.app \
+            NEXANODE_TOKEN=<token gerado no painel> bash
+   ```
+
+   O instalador baixa o binário da release (amd64/arm64), cria o usuário
+   `nexanode`, guarda o token em `/etc/nexanode/nexanode.env`
+   (permissão 600) e liga o serviço systemd `nexanode`.
+3. Volte ao painel → **Máquinas**: a máquina aparece **Online** com
+   `0/5 servidores`. Crie servidores escolhendo ela (ou no automático).
+
+Sem systemd ou só para testar, dá para rodar direto:
+
+```bash
+NEXAHOST_PANEL=https://nexahost-production.up.railway.app \
+NEXANODE_TOKEN=<token gerado no painel> ./nexanode
+```
+
+Variáveis: `NEXAHOST_PANEL` (URL do painel), `NEXANODE_TOKEN` (token da
+máquina), `NEXANODE_DATA` (pasta de dados, padrão `./nexanode-data`),
+`NEXANODE_MAX_SERVERS` (só pode **baixar** o teto de 5 em máquina fraca;
+nunca passa de 5).
+
+## Jogadores entrando de fora
+
+O painel alcança a máquina pela conexão de saída, mas os **jogadores**
+precisam de um endereço alcançável:
+
+- **Endereço público** (VPS ou IP fixo): libere as portas dos servidores
+  (faixa cadastrada no painel, padrão 25565–25665) no firewall/roteador.
+- **Atrás de NAT** (internet residencial): use o túnel **playit.gg** nesta
+  máquina — passo a passo em [docs/TUNEL-PLAYIT.md](docs/TUNEL-PLAYIT.md).
+  Minecraft Java e Terraria são TCP; jogos UDP (ex.: Minecraft Bedrock)
+  precisam de túnel UDP no playit — se o seu plano/conta não incluir,
+  esse jogo não entra de fora por esse caminho.
+
+## GitHub Codespaces não é host
+
+O `.devcontainer/` deste repositório existe **só para desenvolver e testar
+o NexaNode**. Os termos do GitHub proíbem usar Codespaces para hospedar
+aplicação de produção ou atividade alheia ao desenvolvimento/teste do
+projeto, sob pena de restrição de acesso e desativação do repositório —
+além da quota gratuita (60 h/mês na máquina de 2 núcleos), do desligamento
+por inatividade e das portas públicas só HTTP/HTTPS. Máquina parceira de
+verdade é um PC/VPS Linux com o NexaNode instalado como acima.
+
+## Desenvolver
+
+```bash
+go vet ./...
+go test ./...        # inclui o teste do limite de 5 servidores
+go build -o nexanode .
+```
+
+## Desinstalar
+
+```bash
+sudo systemctl disable --now nexanode
+sudo rm /etc/systemd/system/nexanode.service
+sudo rm -rf /opt/nexanode /etc/nexanode
+# mundos/arquivos ficam em /var/lib/nexanode — apague só se tiver backup
+```
+
+Licença: MIT.

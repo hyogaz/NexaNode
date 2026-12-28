@@ -1,0 +1,16 @@
+{
+  // SOMENTE para desenvolver e testar o NexaNode.
+  // GitHub Codespaces NÃO é host de servidor de jogo: os termos do GitHub
+  // proíbem usar Codespaces para hospedar aplicação de produção ou
+  // atividade alheia ao desenvolvimento/teste do projeto, sob pena de
+  // restrição de acesso e desativação do repositório. A máquina parceira
+  // de verdade é um PC/VPS Linux rodando o NexaNode (ver README).
+  "name": "NexaNode (desenvolvimento e testes)",
+  "image": "mcr.microsoft.com/devcontainers/go:1.24-bookworm",
+  "postCreateCommand": "go vet ./... && go test ./...",
+  "customizations": {
+    "vscode": {
+      "extensions": ["golang.go"]
+    }
+  }
+}

@@ -1,0 +1,8 @@
+.env
+*.env
+nexanode
+nexanode-linux-*
+nexanode-data/
+data/
+*.zip
+.tools/

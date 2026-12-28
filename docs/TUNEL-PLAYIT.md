@@ -1,0 +1,43 @@
+# Túnel playit.gg — jogadores entrando numa máquina atrás de NAT
+
+Se a máquina parceira está numa internet residencial (sem IP público
+alcançável), o painel controla ela normalmente (conexão de saída), mas os
+jogadores precisam de um túnel. O caminho gratuito é o **playit.gg**: um
+agente nesta máquina conecta de saída na rede do playit e expõe um
+endereço público que cai na porta local do servidor.
+
+## Passo a passo
+
+1. Crie sua conta gratuita em <https://playit.gg> (é a sua conta; o
+   NexaHost não cria nem guarda essa credencial).
+2. Instale o agente oficial nesta máquina (Linux):
+   <https://playit.gg/download> — pacote para Ubuntu/Debian ou binário
+   `playit-linux-amd64`/`arm64` das releases oficiais
+   `playit-cloud/playit-agent`. Rode o agente uma vez e aprove o link de
+   claim que ele mostra, logado na sua conta. A chave secreta do agente
+   fica na máquina (ex.: `~/.config/playit_gg/playit.toml`) — nunca cole
+   em chat nem no repositório.
+3. No painel do playit (**Tunnels**), crie **um túnel por servidor**,
+   apontando para a porta local que o NexaHost alocou (veja a porta na
+   aba Rede do servidor no painel NexaHost):
+   - **Minecraft Java**: túnel tipo Minecraft/TCP → `127.0.0.1:25565`
+     (ou a porta alocada). Os jogadores usam o endereço que o playit
+     mostrar (ex.: `algo.gl.joinmc.link`).
+   - **Terraria**: túnel TCP genérico → `127.0.0.1:7777` (ou a porta
+     alocada). Jogadores usam `endereço-do-túnel:porta-do-túnel`.
+   - **Jogos UDP** (Minecraft Bedrock, Factorio, etc.): precisam de túnel
+     **UDP** apontando para a porta UDP local. Se a sua conta/plano do
+     playit não incluir túnel UDP para esse jogo, ele não entra de fora
+     por aqui — nesse caso use máquina com endereço público.
+4. Deixe o agente rodando junto com o NexaNode (serviço do pacote oficial
+   ou `playit` no terminal). Se o agente cair, o servidor continua online
+   no painel, mas ninguém entra de fora até ele voltar.
+
+## Limites honestos
+
+- O endereço é do playit, não seu: latência extra do túnel e regras/limites
+  da conta gratuita do playit valem.
+- Um túnel por porta/servidor: com até 5 servidores na máquina, são até
+  5 túneis para criar na sua conta.
+- Nada aqui contorna NAT do provedor de forma proibida: é o uso normal do
+  playit.gg, feito para hospedar servidor de jogo em casa.
