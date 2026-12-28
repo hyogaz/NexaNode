@@ -17,7 +17,7 @@ set -u
 
 PORT="${1:-25565}"
 BIN_DIR="$HOME/.local/bin"
-BIN="${PLAYIT_BIN:-$BIN_DIR/playit}"
+BIN="${PLAYIT_BIN:-$BIN_DIR/playit-agent}"
 LOG="${PLAYIT_LOG:-/tmp/playit.log}"
 PIDFILE="${PLAYIT_PIDFILE:-/tmp/playit.pid}"
 RUNTIME_DIR="${PLAYIT_RUNTIME_DIR:-/tmp/playit-runtime}"
@@ -26,12 +26,20 @@ WAIT_CLAIM="${PLAYIT_WAIT_CLAIM:-180}"
 echo "== NexaHost · setup playit.gg (porta local $PORT) =="
 
 # 1) pastas que o agente precisa (a causa da morte no container)
-mkdir -p "$BIN_DIR" "$HOME/.config/playit_gg" "$RUNTIME_DIR"
+mkdir -p "$BIN_DIR" "$HOME/.config/playit_gg" "$HOME/.cache" "$RUNTIME_DIR"
+mkdir -p /run/playit 2>/dev/null || true
 chmod 700 "$RUNTIME_DIR" 2>/dev/null || true
 export XDG_RUNTIME_DIR="$RUNTIME_DIR"
 export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 
-# 2) binário oficial (só baixa se não existir)
+# 2) binário oficial STANDALONE próprio. NUNCA o playit do PATH/pacote
+# apt (/opt/playit/agent --systemd): ele exige systemd e morre em loop
+# no container ("IPC socket does not exist yet: /run/playit/playitd.sock").
+# Se o arquivo parado aqui for script/wrapper (não-ELF), baixa de novo.
+if [ -z "${PLAYIT_BIN:-}" ] && [ -x "$BIN" ] && [ "$(head -c 4 "$BIN" 2>/dev/null | od -An -tx1 | tr -d ' \n')" != "7f454c46" ]; then
+  echo "binário parado em $BIN não é standalone (wrapper?) — baixando o oficial"
+  mv -f "$BIN" "$BIN.wrapper-bak" 2>/dev/null || rm -f "$BIN"
+fi
 if [ ! -x "$BIN" ]; then
   case "$(uname -m)" in
     x86_64)        ASSET="playit-linux-amd64" ;;
@@ -53,8 +61,10 @@ fi
 if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
   echo "agente já rodando (PID $(cat "$PIDFILE")) — reaproveitando, sem duplicar."
 else
-  # mata resíduo sem pidfile válido e sobe limpo em background
+  # mata resíduo (inclusive wrapper apt --systemd) e sobe limpo
+  pkill -f '/opt/playit/agent' 2>/dev/null || true
   pkill -x playit 2>/dev/null || true
+  pkill -x playit-agent 2>/dev/null || true
   sleep 1
   : > "$LOG"
   nohup "$BIN" > "$LOG" 2>&1 &
