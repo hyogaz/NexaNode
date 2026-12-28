@@ -63,3 +63,14 @@ endereço é inventado. Há ainda um campo manual de endereço público
 por servidor (aba Rede) como fallback editável. O túnel em si continua
 sendo criado uma vez na sua conta: playit.gg → Tunnels → TCP →
 `127.0.0.1:<porta do servidor>`.
+
+## Container sem systemd / pacote apt instalado
+
+Se a máquina tem o pacote apt do playit, o comando `playit` do PATH é um
+wrapper que exige o serviço systemd (`/opt/playit/agent --systemd`) e morre
+em loop no container: "IPC socket does not exist yet: /run/playit/playitd.sock".
+O NexaNode (e o `scripts/playit-setup.sh`) **não usa esse wrapper**: baixa o
+binário standalone oficial para a pasta de dados (`playit-agent`, validado
+como ELF), cria HOME/config/runtime próprios e reinicia com backoff
+exponencial (15s→300s) se cair. O link de claim aparece no painel mesmo
+durante o backoff.
