@@ -6,6 +6,13 @@ package main
 // socket" porque faltavam ~/.config/playit_gg e um XDG_RUNTIME_DIR
 // gravável no container — aqui os dois são criados antes de subir.
 //
+// Correção 2026-12-28 (v0.2.3): numa máquina com o pacote apt do
+// playit instalado, o gerenciador caiu no wrapper do PATH
+// (/opt/playit/agent --systemd), que exige systemd e morre em loop no
+// container ("IPC socket does not exist yet: /run/playit/playitd.sock").
+// Agora o gerenciador SÓ usa binário próprio standalone (validado como
+// ELF) na pasta de dados — nunca o wrapper do sistema.
+//
 // Segurança: o secret do agente (playit.toml) NUNCA é lido nem enviado
 // ao painel. Só reportamos estado, claim URL e endereço público do
 // túnel extraídos do log. Sem endereço no log = "aguardando túnel",
@@ -112,11 +119,13 @@ func playitState() PlayitState {
 	switch {
 	case address != "" && running:
 		st.Status, st.Address = "tunel_ativo", address
-	case claim != "" && running:
+	case claim != "":
+		// Claim continua válido mesmo se o agente caiu e está no
+		// backoff: ele TEM que chegar no heartbeat p/ o botão
+		// "Resgatar agente" aparecer no painel sem piscar.
 		st.Status, st.ClaimURL = "aguardando_claim", claim
 	case running:
 		st.Status = "aguardando_tunel"
-		st.Address = address // pode vir vazio; nunca inventado
 	}
 	return st
 }
@@ -126,23 +135,183 @@ func playitEnabled() bool {
 	return v == "1" || strings.EqualFold(v, "true")
 }
 
-func playitBinary() string {
-	if v := os.Getenv("NEXANODE_PLAYIT_BIN"); v != "" {
-		return v
+// playitRunDir é onde o pacote apt espera o socket IPC. Criamos se der
+// (best-effort), mas o caminho certo é o binário standalone com
+// XDG_RUNTIME_DIR próprio — sem depender de /run nem de systemd.
+var playitRunDir = "/run/playit"
+
+func playitOwnBinary() string {
+	return filepath.Join(dataDir, "playit-agent")
+}
+
+// isPlayitSystemWrapper reconhece o wrapper do pacote apt/deb, que só
+// funciona com o serviço systemd do playit rodando.
+func isPlayitSystemWrapper(path string) bool {
+	clean := filepath.Clean(path)
+	if strings.HasPrefix(clean, "/opt/playit/") || clean == "/opt/playit" {
+		return true
 	}
-	candidates := []string{filepath.Join(dataDir, "playit")}
-	if home, err := os.UserHomeDir(); err == nil {
-		candidates = append(candidates, filepath.Join(home, ".local", "bin", "playit"))
-	}
-	for _, c := range candidates {
-		if fi, err := os.Stat(c); err == nil && !fi.IsDir() {
-			return c
+	// /usr/bin/playit e afins do pacote são script/wrapper, não standalone
+	for _, d := range []string{"/usr/bin", "/usr/sbin", "/bin", "/sbin"} {
+		if filepath.Dir(clean) == d && filepath.Base(clean) == "playit" {
+			return true
 		}
 	}
-	if p, err := exec.LookPath("playit"); err == nil {
-		return p
+	return false
+}
+
+// isStandaloneBinary: binário oficial é ELF grande; wrapper é script
+// pequeno com shebang. Qualquer coisa que não seja ELF é recusada.
+func isStandaloneBinary(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
 	}
-	return filepath.Join(dataDir, "playit")
+	defer f.Close()
+	var magic [4]byte
+	if _, err := io.ReadFull(f, magic[:]); err != nil {
+		return false
+	}
+	return magic == [4]byte{0x7f, 'E', 'L', 'F'}
+}
+
+// ensurePlayitBinary devolve o binário standalone do gerenciador,
+// baixando se preciso. NUNCA usa o playit do PATH/pacote apt.
+func ensurePlayitBinary(download func(string) error) (string, error) {
+	if v := os.Getenv("NEXANODE_PLAYIT_BIN"); v != "" {
+		if isPlayitSystemWrapper(v) {
+			fmt.Printf("[nexanode] playit: NEXANODE_PLAYIT_BIN=%s é o wrapper do pacote (exige systemd) — ignorando e usando binário próprio\n", v)
+		} else {
+			return v, nil // caminho explícito do dono da máquina
+		}
+	}
+	own := playitOwnBinary()
+	if fi, err := os.Stat(own); err == nil && !fi.IsDir() {
+		if isStandaloneBinary(own) {
+			return own, nil
+		}
+		// script/wrapper parado no caminho próprio: quarentena e baixa
+		bak := own + ".wrapper-bak"
+		os.Remove(bak)
+		if err := os.Rename(own, bak); err != nil {
+			os.Remove(own)
+		}
+		fmt.Println("[nexanode] playit: binário próprio não era standalone (wrapper?) — baixando o oficial")
+	}
+	if err := os.MkdirAll(filepath.Dir(own), 0o755); err != nil {
+		return "", err
+	}
+	fmt.Println("[nexanode] playit: baixando agente oficial standalone…")
+	if err := download(own); err != nil {
+		return "", err
+	}
+	if !isStandaloneBinary(own) {
+		os.Remove(own)
+		return "", fmt.Errorf("download do playit não é binário standalone (ELF)")
+	}
+	return own, nil
+}
+
+// preparePlayitDirs cria HOME/config/runtime próprios na pasta de
+// dados (dono = usuário do NexaNode), sem depender do HOME herdado
+// (/root no container) nem de /run.
+func preparePlayitDirs() (home, runtimeDir string, err error) {
+	home = filepath.Join(dataDir, "playit-home")
+	runtimeDir = filepath.Join(dataDir, "playit-runtime")
+	for _, d := range []struct {
+		path string
+		perm os.FileMode
+	}{
+		{filepath.Join(home, ".config", "playit_gg"), 0o755},
+		{filepath.Join(home, ".cache"), 0o755},
+		{runtimeDir, 0o700},
+	} {
+		if err := os.MkdirAll(d.path, d.perm); err != nil {
+			return "", "", err
+		}
+		os.Chmod(d.path, d.perm)
+	}
+	// best-effort: se algum caminho ainda procurar /run/playit
+	os.MkdirAll(playitRunDir, 0o755)
+	return home, runtimeDir, nil
+}
+
+func playitEnv(home, runtimeDir string) []string {
+	drop := map[string]bool{"HOME": true, "XDG_RUNTIME_DIR": true,
+		"XDG_CONFIG_HOME": true, "XDG_CACHE_HOME": true, "TMPDIR": true}
+	env := []string{}
+	for _, kv := range os.Environ() {
+		if k, _, ok := strings.Cut(kv, "="); ok && drop[k] {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env,
+		"HOME="+home,
+		"XDG_RUNTIME_DIR="+runtimeDir,
+		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
+		"XDG_CACHE_HOME="+filepath.Join(home, ".cache"),
+		"TMPDIR="+runtimeDir,
+	)
+}
+
+// playitBackoff: 15s, 30s, 60s, 120s, 240s, teto 300s — sem spam de
+// restart/log quando o agente cai em loop.
+func playitBackoff(failures int) time.Duration {
+	if failures < 1 {
+		failures = 1
+	}
+	d := 15 * time.Second << min(failures-1, 5)
+	if d > 300*time.Second {
+		d = 300 * time.Second
+	}
+	return d
+}
+
+// playitLogSystemdWrapper detecta a assinatura do erro do wrapper apt.
+func playitLogSystemdWrapper(text string) bool {
+	return strings.Contains(text, "IPC socket does not exist") ||
+		strings.Contains(text, "systemctl restart playit") ||
+		strings.Contains(text, "/run/playit/playitd.sock")
+}
+
+func playitPidIsSystemdWrapper(pid int) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil {
+		return false
+	}
+	cmd := strings.ReplaceAll(string(b), "\x00", " ")
+	return strings.Contains(cmd, "/opt/playit/") || strings.Contains(cmd, "agent --systemd")
+}
+
+// runPlayitOnce sobe o agente uma vez e espera ele sair (timeout>0 só
+// p/ teste). Devolve quanto tempo ficou vivo.
+func runPlayitOnce(bin, home, runtimeDir string, timeout time.Duration) (time.Duration, error) {
+	logF, err := os.OpenFile(filepath.Join(dataDir, "playit.log"),
+		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return 0, err
+	}
+	defer logF.Close()
+	cmd := exec.Command(bin)
+	cmd.Env = playitEnv(home, runtimeDir)
+	cmd.Stdout, cmd.Stderr = logF, logF
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	start := time.Now()
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	playitMu.Lock()
+	playitCmd = cmd
+	playitMu.Unlock()
+	os.WriteFile(filepath.Join(dataDir, "playit.pid"),
+		[]byte(strconv.Itoa(cmd.Process.Pid)), 0o644)
+	if timeout > 0 {
+		timer := time.AfterFunc(timeout, func() { cmd.Process.Kill() })
+		defer timer.Stop()
+	}
+	err = cmd.Wait()
+	return time.Since(start), err
 }
 
 func downloadPlayit(dst string) error {
@@ -186,65 +355,75 @@ func downloadPlayit(dst string) error {
 	return lastErr
 }
 
-// playitManagerLoop sobe o agente junto do NexaNode quando
-// NEXANODE_PLAYIT=1, com as pastas que faltavam no container, e
-// reinicia com espera se ele cair. Idempotente: se já há agente vivo
-// pelo pidfile (script de setup), não sobe outro.
+// playitManagerLoop sobe o agente standalone junto do NexaNode quando
+// NEXANODE_PLAYIT=1, com pastas próprias, e reinicia com backoff
+// exponencial se ele cair. Idempotente: agente vivo pelo pidfile (script
+// de setup) não é duplicado — exceto se for o wrapper systemd do pacote
+// apt, que é encerrado e substituído pelo standalone.
 func playitManagerLoop() {
 	if !playitEnabled() {
 		return
 	}
-	home, _ := os.UserHomeDir()
-	if home == "" {
-		home = dataDir
-	}
-	runtimeDir := filepath.Join(dataDir, "playit-runtime")
-	os.MkdirAll(filepath.Join(home, ".config", "playit_gg"), 0o755)
-	os.MkdirAll(runtimeDir, 0o700)
-	bin := playitBinary()
+	failures := 0
 	for {
+		home, runtimeDir, err := preparePlayitDirs()
+		if err != nil {
+			fmt.Println("[nexanode] playit: pastas:", err)
+			time.Sleep(playitBackoff(failures + 1))
+			failures++
+			continue
+		}
+		// resíduo do wrapper apt vivo pelo pidfile: mata e assume
+		for _, pf := range []string{filepath.Join(dataDir, "playit.pid"), "/tmp/playit.pid"} {
+			if b, err := os.ReadFile(pf); err == nil {
+				if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil &&
+					pidAlive(pid) && playitPidIsSystemdWrapper(pid) {
+					fmt.Printf("[nexanode] playit: encerrando wrapper do pacote apt (PID %d, exige systemd) e usando standalone\n", pid)
+					if proc, err := os.FindProcess(pid); err == nil {
+						proc.Kill()
+					}
+					os.Remove(pf)
+				}
+			}
+		}
 		if st := playitState(); st.Running {
+			failures = 0
 			time.Sleep(20 * time.Second)
 			continue
 		}
-		if _, err := os.Stat(bin); err != nil {
-			fmt.Println("[nexanode] playit: baixando agente oficial…")
-			if err := downloadPlayit(bin); err != nil {
-				fmt.Println("[nexanode] playit: download falhou:", err)
-				time.Sleep(60 * time.Second)
-				continue
+		bin, err := ensurePlayitBinary(downloadPlayit)
+		if err != nil {
+			failures++
+			fmt.Printf("[nexanode] playit: %v — nova tentativa em %s\n", err, playitBackoff(failures))
+			time.Sleep(playitBackoff(failures))
+			continue
+		}
+		if failures == 0 {
+			fmt.Println("[nexanode] playit: subindo agente standalone — claim/endereço no painel")
+		}
+		ran, err := runPlayitOnce(bin, home, runtimeDir, 0)
+		if ran > 2*time.Minute {
+			failures = 0
+		} else {
+			failures++
+		}
+		wait := playitBackoff(failures)
+		hint := ""
+		if b, rerr := os.ReadFile(filepath.Join(dataDir, "playit.log")); rerr == nil {
+			text := string(b)
+			if len(text) > 65536 {
+				text = text[len(text)-65536:]
+			}
+			if playitLogSystemdWrapper(text) {
+				hint = " — log indica wrapper systemd do pacote apt; standalone próprio já é o caminho, confira playit.log"
+				// binário próprio suspeito: força re-download na próxima
+				if bin == playitOwnBinary() {
+					os.Rename(bin, bin+".wrapper-bak")
+				}
 			}
 		}
-		logF, err := os.OpenFile(filepath.Join(dataDir, "playit.log"),
-			os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-		if err != nil {
-			fmt.Println("[nexanode] playit: log:", err)
-			time.Sleep(30 * time.Second)
-			continue
-		}
-		cmd := exec.Command(bin)
-		cmd.Env = append(os.Environ(),
-			"HOME="+home,
-			"XDG_RUNTIME_DIR="+runtimeDir,
-			"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
-		)
-		cmd.Stdout, cmd.Stderr = logF, logF
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		if err := cmd.Start(); err != nil {
-			fmt.Println("[nexanode] playit: start falhou:", err)
-			logF.Close()
-			time.Sleep(30 * time.Second)
-			continue
-		}
-		playitMu.Lock()
-		playitCmd = cmd
-		playitMu.Unlock()
-		os.WriteFile(filepath.Join(dataDir, "playit.pid"),
-			[]byte(strconv.Itoa(cmd.Process.Pid)), 0o644)
-		fmt.Printf("[nexanode] playit: agente rodando (PID %d) — claim/endereço no painel\n", cmd.Process.Pid)
-		cmd.Wait()
-		logF.Close()
-		fmt.Println("[nexanode] playit: agente caiu, reiniciando em 15s (veja playit.log)")
-		time.Sleep(15 * time.Second)
+		fmt.Printf("[nexanode] playit: agente caiu após %s (%v), tentativa %d, reiniciando em %s%s\n",
+			ran.Round(time.Second), err, failures, wait, hint)
+		time.Sleep(wait)
 	}
 }
