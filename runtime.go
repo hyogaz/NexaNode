@@ -111,6 +111,45 @@ func (inst *Instance) startCommand() ([]string, error) {
 	}
 }
 
+// serverEnv monta o ambiente do processo do jogo (e dos instaladores):
+// HOME e XDG_* apontam para dentro da pasta do servidor (.home), nunca
+// herdados do agente — o NexaNode pode rodar como usuário nexanode com
+// HOME=/root herdado do instalador/container, e jogos como o Terraria
+// tentavam escrever em /root/.local/share/Terraria (Permission denied).
+// Os diretórios são criados pelo próprio agente, logo com o dono certo
+// (o mesmo usuário que roda o jogo). Cada servidor tem seu .home, então
+// favorites/config de um não vazam para outro e entram no backup.
+func (inst *Instance) serverEnv() []string {
+	home := filepath.Join(inst.Dir, ".home")
+	xdgData := filepath.Join(home, ".local", "share")
+	xdgConfig := filepath.Join(home, ".config")
+	xdgCache := filepath.Join(home, ".cache")
+	xdgState := filepath.Join(home, ".local", "state")
+	for _, d := range []string{home, xdgData, xdgConfig, xdgCache, xdgState} {
+		os.MkdirAll(d, 0o755)
+	}
+	overrides := map[string]string{
+		"HOME":            home,
+		"XDG_DATA_HOME":   xdgData,
+		"XDG_CONFIG_HOME": xdgConfig,
+		"XDG_CACHE_HOME":  xdgCache,
+		"XDG_STATE_HOME":  xdgState,
+		"LD_LIBRARY_PATH": inst.Dir,
+	}
+	env := make([]string, 0, len(os.Environ())+len(overrides))
+	for _, kv := range os.Environ() {
+		key, _, _ := strings.Cut(kv, "=")
+		if _, replaced := overrides[key]; !replaced {
+			env = append(env, kv)
+		}
+	}
+	for _, key := range []string{"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME",
+		"XDG_CACHE_HOME", "XDG_STATE_HOME", "LD_LIBRARY_PATH"} {
+		env = append(env, key+"="+overrides[key])
+	}
+	return env
+}
+
 func (inst *Instance) start() error {
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
@@ -150,7 +189,7 @@ func (inst *Instance) start() error {
 		// grupo próprio: kill/stop forçado derruba filhos (bash run.sh, java filho)
 		c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		c.Dir = inst.Dir
-		c.Env = append(os.Environ(), "LD_LIBRARY_PATH="+inst.Dir)
+		c.Env = inst.serverEnv()
 		stdin, err := c.StdinPipe()
 		if err != nil {
 			return nil, nil, nil, nil, err

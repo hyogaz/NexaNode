@@ -455,6 +455,7 @@ func (inst *Instance) installQuilt(version string) error {
 	}
 	cmd := exec.Command(java, "-jar", installer, "install", "server", version, "--download-server", "--install-dir="+inst.Dir)
 	cmd.Dir = inst.Dir
+	cmd.Env = inst.serverEnv() // HOME gravável (SteamCMD/Java escrevem em ~/.steam, ~/.cache)
 	out, err := cmd.CombinedOutput()
 	inst.log("quilt-installer: %s", strings.TrimSpace(string(out)))
 	if err != nil {
@@ -493,6 +494,7 @@ func (inst *Instance) installForge(version string, neo bool) error {
 	inst.progress(50)
 	cmd := exec.Command(java, "-jar", installer, "--installServer")
 	cmd.Dir = inst.Dir
+	cmd.Env = inst.serverEnv() // HOME gravável (SteamCMD/Java escrevem em ~/.steam, ~/.cache)
 	out, err := cmd.CombinedOutput()
 	inst.log("instalador: %s", lastLines(string(out), 5))
 	if err != nil {
@@ -673,6 +675,7 @@ func (inst *Instance) installSteamCMD(appID int) error {
 	cmd := exec.Command(steamcmd, "+force_install_dir", inst.Dir, "+login", "anonymous",
 		"+app_update", strconv.Itoa(appID), "validate", "+quit")
 	cmd.Dir = inst.Dir
+	cmd.Env = inst.serverEnv() // HOME gravável (SteamCMD/Java escrevem em ~/.steam, ~/.cache)
 	out, err := cmd.CombinedOutput()
 	inst.log("SteamCMD: %s", lastLines(string(out), 5))
 	if err != nil {
