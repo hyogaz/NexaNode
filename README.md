@@ -32,7 +32,14 @@ o painel controla, esta máquina roda os servidores de jogo de verdade
 
    O instalador baixa o binário da release (amd64/arm64), cria o usuário
    `nexanode`, guarda o token em `/etc/nexanode/nexanode.env`
-   (permissão 600) e liga o serviço systemd `nexanode`.
+   (permissão 600) e liga o serviço systemd `nexanode`, verificando que
+   ele subiu. Token de exemplo (`SEU_TOKEN_AQUI`, `<token...>`) ou curto
+   demais é recusado antes de baixar qualquer coisa — use o comando
+   gerado pelo painel, com o token já preenchido.
+   **Sem systemd** (container): o instalador detecta e sobe o binário
+   direto em background, com log em `/var/log/nexanode.log` e pidfile em
+   `/var/lib/nexanode/nexanode.pid` (parar: `kill $(cat /var/lib/nexanode/nexanode.pid)`).
+   Nesse modo ele não volta sozinho se o container reiniciar.
 3. Volte ao painel → **Máquinas**: a máquina aparece **Online** com
    `0/5 servidores`. Crie servidores escolhendo ela (ou no automático).
 
