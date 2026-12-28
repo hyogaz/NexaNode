@@ -164,6 +164,11 @@ func (inst *Instance) start() error {
 		}
 		ln.Close()
 	}
+	// Terraria: aplica o tamanho de mundo escolhido antes de subir (só
+	// mexe na linha autocreate; mundo existente nunca é apagado).
+	if inst.Payload.Template.Game == "Terraria" {
+		inst.syncTerrariaConfig()
+	}
 	args, err := inst.startCommand()
 	if err != nil {
 		statusEvent(inst.ID, "erro", map[string]any{"error": err.Error()})

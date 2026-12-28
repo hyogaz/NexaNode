@@ -12,6 +12,10 @@ o painel controla, esta máquina roda os servidores de jogo de verdade
   NexaNode: o 6º é recusado com erro claro em pt-BR. Precisa de mais?
   Conecte outra máquina parceira.
 - Console, arquivos, backups, métricas e fila de RAM pelo painel.
+- **Terraria**: tamanho do mundo escolhido no painel (pequeno/médio/grande,
+  padrão grande) vira `autocreate=1/2/3` no `serverconfig.txt`, sincronizado
+  na instalação e a cada start. Mundo existente nunca é apagado: trocar o
+  tamanho exige apagar o mundo atual e reiniciar.
 - Nenhum comando arbitrário do painel é executado: só operações conhecidas
   dos templates declarativos, com jail de arquivos por servidor.
 

@@ -727,6 +727,52 @@ func (inst *Instance) ensureJava() (string, error) {
 }
 
 // ---------------------------------------------------------------- configuração base
+
+// terrariaWorldSize valida o tamanho do mundo (autocreate do Terraria):
+// 1=pequeno, 2=médio, 3=grande. Ausente/inválido cai no padrão grande (3),
+// que é o pedido do Senhor e o padrão do painel.
+func terrariaWorldSize(v int) int {
+	if v >= 1 && v <= 3 {
+		return v
+	}
+	return 3
+}
+
+// syncTerrariaConfig garante o serverconfig.txt com autocreate=<tamanho
+// escolhido>. Se o config já existe, atualiza só a linha autocreate (vale
+// no próximo mundo gerado) e preserva o resto; o mundo existente (.wld)
+// nunca é apagado nem alterado — trocar de tamanho exige apagar o mundo
+// manualmente, como o painel avisa.
+func (inst *Instance) syncTerrariaConfig() {
+	p := inst.Payload
+	size := terrariaWorldSize(p.WorldSize)
+	worldsDir := filepath.Join(inst.Dir, "worlds")
+	os.MkdirAll(worldsDir, 0o755)
+	cfgPath := filepath.Join(inst.Dir, "serverconfig.txt")
+	b, err := os.ReadFile(cfgPath)
+	if err != nil {
+		os.WriteFile(cfgPath, []byte(fmt.Sprintf(
+			"world=%s\nworldpath=%s\nautocreate=%d\nport=%d\nmaxplayers=%d\nmotd=%s\nsecure=1\nlanguage=pt-BR\n",
+			filepath.Join(worldsDir, "nexahost.wld"), worldsDir,
+			size, p.Port, p.MaxPlayers, p.Name)), 0o644)
+		return
+	}
+	line := "autocreate=" + strconv.Itoa(size)
+	re := regexp.MustCompile(`(?m)^autocreate=.*$`)
+	content := string(b)
+	if re.MatchString(content) {
+		content = re.ReplaceAllString(content, line)
+	} else {
+		if !strings.HasSuffix(content, "\n") {
+			content += "\n"
+		}
+		content += line + "\n"
+	}
+	if content != string(b) {
+		os.WriteFile(cfgPath, []byte(content), 0o644)
+	}
+}
+
 func (inst *Instance) writeBaseConfig() {
 	p := inst.Payload
 	t := p.Template
@@ -749,11 +795,7 @@ func (inst *Instance) writeBaseConfig() {
 		writeIfAbsent("velocity.toml", fmt.Sprintf("bind = \"0.0.0.0:%d\"\nmotd = \"%s\"\nshow-max-players = %d\nonline-mode = true\n", p.Port, p.Name, p.MaxPlayers))
 		writeIfAbsent("config.yml", fmt.Sprintf("listeners:\n- host: 0.0.0.0:%d\n  max_players: %d\n  motd: '%s'\nonline_mode: true\n", p.Port, p.MaxPlayers, p.Name))
 	case t.Game == "Terraria":
-		writeIfAbsent("serverconfig.txt", fmt.Sprintf(
-			"world=%s\nworldpath=%s\nautocreate=1\nport=%d\nmaxplayers=%d\nmotd=%s\nsecure=1\nlanguage=pt-BR\n",
-			filepath.Join(inst.Dir, "worlds", "nexahost.wld"), filepath.Join(inst.Dir, "worlds"),
-			p.Port, p.MaxPlayers, p.Name))
-		os.MkdirAll(filepath.Join(inst.Dir, "worlds"), 0o755)
+		inst.syncTerrariaConfig()
 	case t.ID == "bedrock":
 		writeIfAbsent("server.properties", fmt.Sprintf(
 			"server-name=%s\nserver-port=%d\nmax-players=%d\ngamemode=survival\n", p.Name, p.Port, p.MaxPlayers))

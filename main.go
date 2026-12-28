@@ -92,6 +92,7 @@ type Payload struct {
 	CPUPercent    int      `json:"cpuPercent"`
 	DiskMb        int      `json:"diskMb"`
 	MaxPlayers    int      `json:"maxPlayers"`
+	WorldSize     int      `json:"worldSize"` // Terraria: 1=pequeno, 2=médio, 3=grande (autocreate)
 	Port          int      `json:"port"`
 	Command       string   `json:"command"`
 	Path          string   `json:"path"`
