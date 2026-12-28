@@ -138,6 +138,7 @@ func main() {
 	os.MkdirAll(filepath.Join(dataDir, "instances"), 0o755)
 	loadInstances()
 	fmt.Printf("[nexanode] painel %s · dados %s · %s/%s · limite %d servidores/máquina\n", panelURL, dataDir, runtime.GOOS, runtime.GOARCH, maxServers())
+	go playitManagerLoop()
 	go heartbeatLoop()
 	go eventsLoop()
 	go metricsLoop()
@@ -208,7 +209,7 @@ func heartbeatLoop() {
 		_, err := panelCall("POST", "/api/node/heartbeat", map[string]any{
 			"arch": runtime.GOARCH, "cpuCores": runtime.NumCPU(),
 			"ramTotalMb": ram, "diskTotalMb": disk,
-			"playit": playitPresent(), "limitsMode": limitsMode(),
+			"playit": playitState(), "limitsMode": limitsMode(),
 			"maxServers": maxServers(), "serverCount": instanceCount(),
 		})
 		if err != nil {

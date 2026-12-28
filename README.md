@@ -59,6 +59,13 @@ máquina), `NEXANODE_DATA` (pasta de dados, padrão `./nexanode-data`),
 `NEXANODE_MAX_SERVERS` (só pode **baixar** o teto de 5 em máquina fraca;
 nunca passa de 5).
 
+## Túnel playit automático
+
+Com `NEXANODE_PLAYIT=1` (padrão do instalador) o NexaNode baixa e sobe o
+agente playit.gg junto, e o painel mostra o link de resgate (claim) e o
+endereço público do túnel com botão copiar. Manual/alternativo:
+`scripts/playit-setup.sh [porta]`. Detalhes em docs/TUNEL-PLAYIT.md.
+
 ## Jogadores entrando de fora
 
 O painel alcança a máquina pela conexão de saída, mas os **jogadores**

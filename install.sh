@@ -101,6 +101,7 @@ NEXAHOST_PANEL=$PANEL
 NEXANODE_TOKEN=$TOKEN
 NEXANODE_DATA=/var/lib/nexanode
 NEXANODE_MAX_SERVERS=5
+NEXANODE_PLAYIT=${NEXANODE_PLAYIT:-1}
 EOF
 chmod 600 /etc/nexanode/nexanode.env
 chown -R nexanode:nexanode /opt/nexanode /var/lib/nexanode
