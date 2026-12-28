@@ -65,3 +65,26 @@ func TestTerrariaTrocaTamanhoSemApagarMundo(t *testing.T) {
 		t.Fatalf("mundo existente foi alterado/apagado: %v %q", err, w)
 	}
 }
+
+func TestTerrariaOpcoesMundoSeedCorrupcao(t *testing.T) {
+	dir := t.TempDir()
+	inst := &Instance{Dir: dir, Payload: Payload{Name: "Teste", Port: 25565, MaxPlayers: 20,
+		WorldSize: 3, WorldSeed: "123456789", WorldEvil: 1, WorldDifficulty: 0}}
+	inst.syncTerrariaConfig()
+	b, _ := os.ReadFile(filepath.Join(dir, "serverconfig.txt"))
+	for _, want := range []string{"autocreate=3", "difficulty=0", "seed=3.1.1.0.123456789"} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("config sem %q:\n%s", want, b)
+		}
+	}
+	// Carmesim + Mestre; mal aleatório = semente simples
+	if got := terrariaSeedLine(Payload{WorldSize: 3, WorldSeed: "abc", WorldEvil: 2, WorldDifficulty: 2}); got != "3.3.2.0.abc" {
+		t.Fatalf("carmesim/mestre: %q", got)
+	}
+	if got := terrariaSeedLine(Payload{WorldSeed: "abc", WorldEvil: 0}); got != "abc" {
+		t.Fatalf("aleatório deveria ser simples: %q", got)
+	}
+	if got := terrariaSeedLine(Payload{WorldSeed: "1.4.1.999", WorldEvil: 2}); got != "1.4.1.999" {
+		t.Fatalf("seed pontuada do dono respeitada: %q", got)
+	}
+}

@@ -738,35 +738,82 @@ func terrariaWorldSize(v int) int {
 	return 3
 }
 
-// syncTerrariaConfig garante o serverconfig.txt com autocreate=<tamanho
-// escolhido>. Se o config já existe, atualiza só a linha autocreate (vale
-// no próximo mundo gerado) e preserva o resto; o mundo existente (.wld)
-// nunca é apagado nem alterado — trocar de tamanho exige apagar o mundo
-// manualmente, como o painel avisa.
+// terrariaSeedLine monta a linha seed= do serverconfig (1.4.5.8).
+// Com mal escolhido (1=Corrupção, 2=Carmesim) usa o formato pontuado
+// oficial tamanho.dificuldade(+1).mal.especiais.identificador, testado
+// em servidor real: é ele que fixa o mal (não há chave evil= no config).
+// Mal aleatório: semente simples e a dificuldade vai na chave difficulty=.
+// Semente já pontuada do dono é respeitada como veio.
+func terrariaSeedLine(p Payload) string {
+	seed := strings.TrimSpace(strings.NewReplacer("\n", " ", "\r", " ", "=", " ").Replace(p.WorldSeed))
+	if len(seed) > 40 {
+		seed = seed[:40]
+	}
+	if seed == "" {
+		return ""
+	}
+	if matched, _ := regexp.MatchString(`^[123]\.[1234]\.[12]\..+`, seed); matched {
+		return seed
+	}
+	if p.WorldEvil == 1 || p.WorldEvil == 2 {
+		diff := p.WorldDifficulty
+		if diff < 0 || diff > 3 {
+			diff = 0
+		}
+		return fmt.Sprintf("%d.%d.%d.0.%s", terrariaWorldSize(p.WorldSize), diff+1, p.WorldEvil, seed)
+	}
+	return seed
+}
+
+func terrariaDifficulty(v int) int {
+	if v >= 0 && v <= 3 {
+		return v
+	}
+	return 0
+}
+
+// syncTerrariaConfig garante o serverconfig.txt com autocreate, difficulty
+// e seed das opções do mundo. Se o config já existe, atualiza só essas
+// linhas (valem no próximo mundo gerado) e preserva o resto; o mundo
+// existente (.wld) nunca é apagado nem alterado.
 func (inst *Instance) syncTerrariaConfig() {
 	p := inst.Payload
 	size := terrariaWorldSize(p.WorldSize)
 	worldsDir := filepath.Join(inst.Dir, "worlds")
 	os.MkdirAll(worldsDir, 0o755)
 	cfgPath := filepath.Join(inst.Dir, "serverconfig.txt")
+	seed := terrariaSeedLine(p)
+	lines := map[string]string{
+		"autocreate": strconv.Itoa(size),
+		"difficulty": strconv.Itoa(terrariaDifficulty(p.WorldDifficulty)),
+	}
+	if seed != "" {
+		lines["seed"] = seed
+	}
 	b, err := os.ReadFile(cfgPath)
 	if err != nil {
+		seedLine := ""
+		if seed != "" {
+			seedLine = "seed=" + seed + "\n"
+		}
 		os.WriteFile(cfgPath, []byte(fmt.Sprintf(
-			"world=%s\nworldpath=%s\nautocreate=%d\nport=%d\nmaxplayers=%d\nmotd=%s\nsecure=1\nlanguage=pt-BR\n",
+			"world=%s\nworldpath=%s\nautocreate=%d\ndifficulty=%d\n%sport=%d\nmaxplayers=%d\nmotd=%s\nsecure=1\nlanguage=pt-BR\n",
 			filepath.Join(worldsDir, "nexahost.wld"), worldsDir,
-			size, p.Port, p.MaxPlayers, p.Name)), 0o644)
+			size, terrariaDifficulty(p.WorldDifficulty), seedLine, p.Port, p.MaxPlayers, p.Name)), 0o644)
 		return
 	}
-	line := "autocreate=" + strconv.Itoa(size)
-	re := regexp.MustCompile(`(?m)^autocreate=.*$`)
 	content := string(b)
-	if re.MatchString(content) {
-		content = re.ReplaceAllString(content, line)
-	} else {
-		if !strings.HasSuffix(content, "\n") {
-			content += "\n"
+	for key, val := range lines {
+		line := key + "=" + val
+		re := regexp.MustCompile(`(?m)^` + key + `=.*$`)
+		if re.MatchString(content) {
+			content = re.ReplaceAllString(content, line)
+		} else {
+			if !strings.HasSuffix(content, "\n") {
+				content += "\n"
+			}
+			content += line + "\n"
 		}
-		content += line + "\n"
 	}
 	if content != string(b) {
 		os.WriteFile(cfgPath, []byte(content), 0o644)

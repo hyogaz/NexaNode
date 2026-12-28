@@ -84,28 +84,31 @@ type Template struct {
 }
 
 type Payload struct {
-	ServerID      string   `json:"serverId"`
-	Name          string   `json:"name"`
-	Template      Template `json:"template"`
-	Version       string   `json:"version"`
-	RamMb         int      `json:"ramMb"`
-	CPUPercent    int      `json:"cpuPercent"`
-	DiskMb        int      `json:"diskMb"`
-	MaxPlayers    int      `json:"maxPlayers"`
-	WorldSize     int      `json:"worldSize"` // Terraria: 1=pequeno, 2=médio, 3=grande (autocreate)
-	Port          int      `json:"port"`
-	Command       string   `json:"command"`
-	Path          string   `json:"path"`
-	Content       string   `json:"content"`
-	From          string   `json:"from"`
-	To            string   `json:"to"`
-	DataBase64    string   `json:"dataBase64"`
-	URL           string   `json:"url"`
-	BackupID      string   `json:"backupId"`
-	UploadURL     string   `json:"uploadUrl"`
-	UploadToken   string   `json:"uploadToken"`
-	DownloadURL   string   `json:"downloadUrl"`
-	DownloadToken string   `json:"downloadToken"`
+	ServerID        string   `json:"serverId"`
+	Name            string   `json:"name"`
+	Template        Template `json:"template"`
+	Version         string   `json:"version"`
+	RamMb           int      `json:"ramMb"`
+	CPUPercent      int      `json:"cpuPercent"`
+	DiskMb          int      `json:"diskMb"`
+	MaxPlayers      int      `json:"maxPlayers"`
+	WorldSize       int      `json:"worldSize"`       // Terraria: 1=pequeno, 2=médio, 3=grande (autocreate)
+	WorldSeed       string   `json:"worldSeed"`       // Terraria: identificador da semente (vazio=aleatória do jogo)
+	WorldEvil       int      `json:"worldEvil"`       // Terraria: 0=aleatório, 1=Corrupção, 2=Carmesim
+	WorldDifficulty int      `json:"worldDifficulty"` // Terraria: 0=Clássico, 1=Especialista, 2=Mestre, 3=Jornada
+	Port            int      `json:"port"`
+	Command         string   `json:"command"`
+	Path            string   `json:"path"`
+	Content         string   `json:"content"`
+	From            string   `json:"from"`
+	To              string   `json:"to"`
+	DataBase64      string   `json:"dataBase64"`
+	URL             string   `json:"url"`
+	BackupID        string   `json:"backupId"`
+	UploadURL       string   `json:"uploadUrl"`
+	UploadToken     string   `json:"uploadToken"`
+	DownloadURL     string   `json:"downloadUrl"`
+	DownloadToken   string   `json:"downloadToken"`
 }
 
 type Instance struct {
