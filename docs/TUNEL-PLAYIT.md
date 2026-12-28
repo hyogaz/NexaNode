@@ -41,3 +41,25 @@ endereço público que cai na porta local do servidor.
   5 túneis para criar na sua conta.
 - Nada aqui contorna NAT do provedor de forma proibida: é o uso normal do
   playit.gg, feito para hospedar servidor de jogo em casa.
+
+## Setup automático + endereço no painel (2026-12-28)
+
+Dois caminhos, os dois mostram claim/endereço no painel NexaHost
+(Máquinas e aba Rede do servidor, com botão copiar):
+
+1. **Gerenciador interno**: com `NEXANODE_PLAYIT=1` (padrão no
+   instalador), o próprio NexaNode baixa o agente oficial, cria
+   `~/.config/playit_gg` + `XDG_RUNTIME_DIR` (sem isso o agente morre
+   em container com "IPC error: Failed to bind to socket"), sobe junto
+   e reporta estado/claim/endereço no heartbeat. O secret do agente
+   (`playit.toml`) nunca é lido nem enviado ao painel.
+2. **Script manual**: `scripts/playit-setup.sh [porta]` — idempotente,
+   sem systemd, mostra o link de claim, espera a aprovação e confere
+   agente + porta do jogo. O NexaNode lê `/tmp/playit.log` +
+   `/tmp/playit.pid` e reflete no painel.
+
+Sem endereço no log, o painel mostra "aguardando túnel" — nenhum
+endereço é inventado. Há ainda um campo manual de endereço público
+por servidor (aba Rede) como fallback editável. O túnel em si continua
+sendo criado uma vez na sua conta: playit.gg → Tunnels → TCP →
+`127.0.0.1:<porta do servidor>`.
